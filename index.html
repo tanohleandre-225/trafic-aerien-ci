@@ -1,0 +1,129 @@
+<!DOCTYPE html>
+<html lang="fr"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Prévisions du trafic aérien intérieur</title>
+<meta name="claude:search" content="Tableau de bord interactif de prévision du trafic aérien des aéroports secondaires de Côte d'Ivoire. On choisit un aéroport, un indicateur (mouvements ou passagers) et un horizon (mensuel ou annuel) pour comparer le trafic réel aux prévisions prudente, centrale et optimiste. Page sobre avec graphique en courbes et bandes de scénarios.">
+<style>
+/* Plan : fond clair neutre, encre bleu nuit, accent cuivre pour la prévision, bleu pour le réel ; en-tête, commandes, KPI, graphique, notes */
+:root{--bg:#f6f7f9;--card:#fff;--ink:#14213d;--mut:#5b6678;--line:#dde1e8;--real:#1f4e9c;--fc:#c2570c;--band:rgba(194,87,12,.14);--font:'IBM Plex Sans',system-ui,sans-serif}
+@media (prefers-color-scheme:dark){:root:not([data-theme="light"]){--bg:#10151f;--card:#182030;--ink:#e8ecf4;--mut:#9aa6ba;--line:#2a3548;--real:#6ea0f2;--fc:#f08a4b;--band:rgba(240,138,75,.18);color-scheme:dark}}
+:root[data-theme="dark"]{--bg:#10151f;--card:#182030;--ink:#e8ecf4;--mut:#9aa6ba;--line:#2a3548;--real:#6ea0f2;--fc:#f08a4b;--band:rgba(240,138,75,.18);color-scheme:dark}
+@media (prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}
+[hidden]{display:none!important}body{margin:0;background:var(--bg);color:var(--ink);font-family:var(--font);line-height:1.5}
+</style>
+<link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Sans:wght@400;600&display=swap" rel="stylesheet">
+</head><body>
+<style>
+.w{max-width:960px;margin:0 auto;padding:20px 16px 40px;display:flex;flex-direction:column;gap:16px}
+h1{font-size:1.5rem;margin:0;text-wrap:balance}.sub{color:var(--mut);margin:4px 0 0;font-size:.92rem}
+.ctl{display:flex;flex-wrap:wrap;gap:12px;background:var(--card);border:1px solid var(--line);border-radius:10px;padding:12px}
+.ctl label{display:flex;flex-direction:column;font-size:.8rem;color:var(--mut);gap:4px;min-width:150px;flex:1}
+select{font:inherit;color:var(--ink);background:var(--bg);border:1px solid var(--line);border-radius:6px;padding:8px}
+select:focus-visible{outline:2px solid var(--real);outline-offset:1px}
+.kpi{display:grid;grid-template-columns:repeat(auto-fit,minmax(170px,1fr));gap:12px}
+.k{background:var(--card);border:1px solid var(--line);border-radius:10px;padding:12px}
+.k b{display:block;font-size:1.5rem;font-variant-numeric:tabular-nums}.k span{font-size:.8rem;color:var(--mut)}
+.k.p b{color:var(--fc)}
+</style>
+<div class="w">
+<header><h1>Prévisions du trafic aérien intérieur</h1>
+<p class="sub"><b>Projet de fin d'études Master 1 IA</b>, Dakar Institute of Technology, 2025-2026. Réalisé par <b>AMIAN Tanoh Leandre</b>.</p>
+<p class="sub">Aéroports secondaires de Côte d'Ivoire. Historique jusqu'à octobre 2026, prévisions issues du mémoire (lissage exponentiel, scénarios prudent, central, optimiste).</p></header>
+<div class="ctl">
+<label>Aéroport<select id="ap"></select></label>
+<label>Indicateur<select id="ind"><option value="0">Mouvements d'aéronefs</option><option value="1">Passagers</option></select></label>
+<label>Horizon<select id="hz"><option value="m">Court terme, mensuel (nov. 2026 à oct. 2027)</option><option value="a">Moyen terme, annuel (2027 à 2031)</option></select></label>
+<label id="manl" hidden>Scénario Man<select id="man"><option value="0">Fermeture maintenue</option><option value="1">Réouverture (hypothèse)</option></select></label>
+</div>
+<div class="kpi" id="kpi"></div>
+</div>
+<style>
+.ch{background:var(--card);border:1px solid var(--line);border-radius:10px;padding:12px}
+.ch h2{font-size:1rem;margin:0 0 8px}
+svg{width:100%;height:auto;display:block}
+.lg{display:flex;flex-wrap:wrap;gap:16px;font-size:.8rem;color:var(--mut);margin-top:6px}
+.lg i{display:inline-block;width:18px;height:3px;vertical-align:middle;margin-right:6px}
+#tip{position:fixed;pointer-events:none;background:var(--ink);color:var(--bg);font-size:.8rem;padding:6px 8px;border-radius:6px;display:none;z-index:5}
+.note{font-size:.82rem;color:var(--mut)}
+</style>
+<div class="w" style="padding-top:0">
+<div class="ch"><h2 id="ct"></h2><div id="cv"></div>
+<div class="lg"><span><i style="background:var(--real)"></i>Réel</span><span><i style="background:var(--fc)"></i>Prévision centrale</span><span><i style="background:var(--band);height:10px"></i>Entre prudent et optimiste</span></div></div>
+<p class="note" id="nt"></p>
+</div>
+<footer class="note" style="max-width:960px;margin:0 auto;padding:0 16px 32px">Mémoire : « Conception et développement d'un modèle prédictif du trafic aérien national en Côte d'Ivoire par apprentissage automatique pour l'aide à la planification des services de la navigation aérienne ». Auteur : AMIAN Tanoh Leandre. Abidjan, décembre 2026. Données : SODEXAM et ANAC. Méthodologie de référence : Doc 8991 de l'OACI.</footer>
+<div id="tip"></div>
+<script>
+const D={"hist": {"Bouaké": {"2020-01": [40, 881], "2020-02": [38, 765], "2020-03": [36, 509], "2020-04": [0, 0], "2020-05": [0, 0], "2020-06": [6, 5], "2020-07": [20, 349], "2020-08": [18, 403], "2020-09": [18, 304], "2020-10": [56, 760], "2020-11": [40, 733], "2020-12": [38, 670], "2021-01": [32, 695], "2021-02": [44, 746], "2021-03": [40, 655], "2021-04": [40, 662], "2021-05": [48, 953], "2021-06": [48, 685], "2021-07": [52, 1007], "2021-08": [38, 847], "2021-09": [44, 878], "2021-10": [48, 888], "2021-11": [44, 735], "2021-12": [52, 1029], "2022-01": [52, 1023], "2022-02": [38, 818], "2022-03": [60, 1098], "2022-04": [68, 1287], "2022-05": [45, 979], "2022-06": [44, 783], "2022-07": [53, 859], "2022-08": [68, 1011], "2022-09": [40, 653], "2022-10": [48, 823], "2022-11": [62, 828], "2022-12": [45, 673], "2023-01": [64, 955], "2023-02": [63, 814], "2023-03": [79, 1308], "2023-04": [67, 1240], "2023-05": [64, 1273], "2023-06": [48, 945], "2023-07": [54, 1113], "2023-08": [50, 713], "2023-09": [45, 555], "2023-10": [66, 894], "2023-11": [57, 1103], "2023-12": [11, 136], "2024-01": [134, 3133], "2024-02": [105, 2384], "2024-03": [60, 867], "2024-04": [41, 704], "2024-05": [46, 576], "2024-06": [57, 819], "2024-07": [49, 854], "2024-08": [41, 736], "2024-09": [68, 948], "2024-10": [56, 727], "2024-11": [135, 2068], "2024-12": [67, 864], "2025-01": [44, 538], "2025-02": [58, 657], "2025-03": [118, 1204], "2025-04": [77, 1061], "2025-05": [100, 1316], "2025-06": [92, 1150], "2025-07": [99, 1289], "2025-08": [140, 2042], "2025-09": [70, 969], "2025-10": [67, 641], "2025-11": [75, 873], "2025-12": [67, 1064], "2026-01": [89, 1407], "2026-02": [79, 861], "2026-03": [78, 888], "2026-04": [127, 1536], "2026-05": [102, 1190], "2026-06": [71, 994], "2026-07": [72, 970], "2026-08": [59, 1002], "2026-09": [95, 1262], "2026-10": [71, 984]}, "Korhogo": {"2020-01": [72, 2252], "2020-02": [86, 2115], "2020-03": [58, 1432], "2020-04": [2, 10], "2020-05": [23, 124], "2020-06": [53, 399], "2020-07": [173, 2293], "2020-08": [79, 1672], "2020-09": [52, 1256], "2020-10": [112, 2272], "2020-11": [89, 2113], "2020-12": [84, 2120], "2021-01": [78, 1812], "2021-02": [72, 2004], "2021-03": [89, 2105], "2021-04": [158, 2777], "2021-05": [133, 2506], "2021-06": [95, 2284], "2021-07": [122, 2579], "2021-08": [124, 2983], "2021-09": [98, 2315], "2021-10": [101, 2517], "2021-11": [104, 2525], "2021-12": [118, 2816], "2022-01": [95, 2114], "2022-02": [96, 2211], "2022-03": [83, 2569], "2022-04": [72, 1922], "2022-05": [78, 2313], "2022-06": [124, 3040], "2022-07": [86, 2079], "2022-08": [80, 2015], "2022-09": [88, 2061], "2022-10": [72, 2155], "2022-11": [95, 2431], "2022-12": [92, 2408], "2023-01": [67, 1824], "2023-02": [67, 2123], "2023-03": [82, 2410], "2023-04": [64, 1826], "2023-05": [22, 407], "2023-06": [40, 741], "2023-07": [64, 1449], "2023-08": [64, 1653], "2023-09": [48, 1408], "2023-10": [90, 1500], "2023-11": [86, 2524], "2023-12": [95, 2490], "2024-01": [177, 4449], "2024-02": [88, 1827], "2024-03": [92, 2338], "2024-04": [112, 2468], "2024-05": [93, 2599], "2024-06": [104, 2880], "2024-07": [92, 2429], "2024-08": [100, 2243], "2024-09": [78, 2180], "2024-10": [91, 2419], "2024-11": [100, 2524], "2024-12": [90, 2574], "2025-01": [92, 2500], "2025-02": [108, 2473], "2025-03": [108, 2170], "2025-04": [94, 2924], "2025-05": [117, 2986], "2025-06": [92, 2360], "2025-07": [114, 2822], "2025-08": [106, 2926], "2025-09": [91, 2505], "2025-10": [107, 2451], "2025-11": [120, 2593], "2025-12": [101, 2871], "2026-01": [100, 2424], "2026-02": [119, 2650], "2026-03": [112, 2626], "2026-04": [86, 2699], "2026-05": [104, 3060], "2026-06": [76, 2463], "2026-07": [87, 2808], "2026-08": [79, 2965], "2026-09": [92, 2548], "2026-10": [91, 2785]}, "Man": {"2020-01": [32, 908], "2020-02": [34, 968], "2020-03": [24, 760], "2020-04": [2, 0], "2020-05": [0, 0], "2020-06": [8, 64], "2020-07": [20, 428], "2020-08": [30, 683], "2020-09": [18, 533], "2020-10": [64, 767], "2020-11": [42, 733], "2020-12": [28, 886], "2021-01": [30, 859], "2021-02": [38, 891], "2021-03": [36, 681], "2021-04": [26, 745], "2021-05": [30, 841], "2021-06": [40, 898], "2021-07": [36, 895], "2021-08": [48, 1041], "2021-09": [30, 789], "2021-10": [40, 856], "2021-11": [32, 936], "2021-12": [34, 1173], "2022-01": [32, 741], "2022-02": [28, 866], "2022-03": [28, 940], "2022-04": [30, 822], "2022-05": [34, 908], "2022-06": [32, 714], "2022-07": [26, 788], "2022-08": [36, 764], "2022-09": [26, 675], "2022-10": [24, 580], "2022-11": [42, 641], "2022-12": [40, 821], "2023-01": [30, 636], "2023-02": [26, 713], "2023-03": [36, 635], "2023-04": [28, 736], "2023-05": [28, 659], "2023-06": [26, 624], "2023-07": [26, 716], "2023-08": [30, 771], "2023-09": [28, 523], "2023-10": [28, 665], "2023-11": [30, 659], "2023-12": [52, 759], "2024-01": [16, 190], "2024-02": [32, 433], "2024-03": [56, 658], "2024-04": [50, 680], "2024-05": [48, 787], "2024-06": [54, 693], "2024-07": [44, 651], "2024-08": [32, 539], "2024-09": [28, 577], "2024-10": [32, 627], "2024-11": [20, 459], "2024-12": [36, 787], "2025-01": [30, 636], "2025-02": [28, 546], "2025-03": [34, 603], "2025-04": [24, 513], "2025-05": [32, 627], "2025-06": [22, 460], "2025-07": [30, 630], "2025-08": [20, 385], "2025-09": [0, 0], "2025-10": [4, 16], "2025-11": [0, 0], "2025-12": [0, 0], "2026-01": [2, 14], "2026-02": [2, 18], "2026-03": [0, 0], "2026-04": [0, 0], "2026-05": [0, 0], "2026-06": [0, 0], "2026-07": [0, 0], "2026-08": [0, 0], "2026-09": [0, 0], "2026-10": [0, 0]}, "Odienne": {"2020-01": [24, 360], "2020-02": [34, 408], "2020-03": [22, 271], "2020-04": [0, 0], "2020-05": [4, 0], "2020-06": [4, 9], "2020-07": [18, 220], "2020-08": [18, 335], "2020-09": [19, 257], "2020-10": [53, 520], "2020-11": [30, 473], "2020-12": [28, 465], "2021-01": [28, 521], "2021-02": [24, 526], "2021-03": [34, 544], "2021-04": [26, 348], "2021-05": [38, 313], "2021-06": [30, 402], "2021-07": [26, 444], "2021-08": [30, 448], "2021-09": [26, 399], "2021-10": [34, 656], "2021-11": [26, 412], "2021-12": [26, 421], "2022-01": [30, 406], "2022-02": [24, 475], "2022-03": [28, 506], "2022-04": [24, 352], "2022-05": [36, 778], "2022-06": [32, 463], "2022-07": [35, 609], "2022-08": [31, 572], "2022-09": [26, 488], "2022-10": [30, 613], "2022-11": [22, 393], "2022-12": [22, 592], "2023-01": [26, 462], "2023-02": [22, 586], "2023-03": [28, 497], "2023-04": [27, 390], "2023-05": [33, 675], "2023-06": [32, 704], "2023-07": [20, 396], "2023-08": [34, 656], "2023-09": [24, 537], "2023-10": [36, 628], "2023-11": [28, 376], "2023-12": [26, 488], "2024-01": [22, 376], "2024-02": [26, 415], "2024-03": [32, 641], "2024-04": [36, 619], "2024-05": [32, 495], "2024-06": [18, 434], "2024-07": [22, 483], "2024-08": [30, 656], "2024-09": [30, 652], "2024-10": [30, 510], "2024-11": [26, 625], "2024-12": [26, 372], "2025-01": [28, 732], "2025-02": [34, 551], "2025-03": [36, 552], "2025-04": [36, 828], "2025-05": [56, 783], "2025-06": [25, 513], "2025-07": [31, 717], "2025-08": [32, 925], "2025-09": [38, 886], "2025-10": [32, 917], "2025-11": [30, 722], "2025-12": [44, 1274], "2026-01": [26, 879], "2026-02": [42, 913], "2026-03": [34, 911], "2026-04": [30, 812], "2026-05": [38, 981], "2026-06": [26, 911], "2026-07": [34, 956], "2026-08": [28, 1230], "2026-09": [34, 920], "2026-10": [26, 1026]}, "San-Pédro": {"2020-01": [87, 3696], "2020-02": [84, 3783], "2020-03": [62, 2138], "2020-04": [8, 8], "2020-05": [10, 21], "2020-06": [8, 46], "2020-07": [36, 1561], "2020-08": [69, 3050], "2020-09": [87, 2867], "2020-10": [82, 2784], "2020-11": [84, 2442], "2020-12": [76, 3625], "2021-01": [72, 3482], "2021-02": [74, 3108], "2021-03": [88, 3835], "2021-04": [89, 3879], "2021-05": [97, 3612], "2021-06": [80, 3516], "2021-07": [90, 4264], "2021-08": [86, 4676], "2021-09": [94, 4068], "2021-10": [88, 4199], "2021-11": [94, 4641], "2021-12": [96, 4836], "2022-01": [92, 4420], "2022-02": [99, 4482], "2022-03": [103, 4888], "2022-04": [98, 4300], "2022-05": [106, 4685], "2022-06": [96, 3921], "2022-07": [78, 3842], "2022-08": [66, 3720], "2022-09": [81, 3095], "2022-10": [82, 3725], "2022-11": [75, 3351], "2022-12": [73, 3438], "2023-01": [67, 3266], "2023-02": [75, 3015], "2023-03": [72, 2748], "2023-04": [72, 2593], "2023-05": [72, 2620], "2023-06": [64, 2067], "2023-07": [71, 2559], "2023-08": [65, 2673], "2023-09": [74, 2110], "2023-10": [76, 2168], "2023-11": [86, 2692], "2023-12": [66, 2177], "2024-01": [186, 4650], "2024-02": [74, 1775], "2024-03": [78, 1857], "2024-04": [58, 1543], "2024-05": [63, 2025], "2024-06": [50, 1529], "2024-07": [56, 1689], "2024-08": [46, 2116], "2024-09": [50, 1692], "2024-10": [52, 1887], "2024-11": [58, 1646], "2024-12": [52, 1738], "2025-01": [48, 1581], "2025-02": [40, 1624], "2025-03": [52, 1285], "2025-04": [46, 1229], "2025-05": [52, 1317], "2025-06": [46, 1246], "2025-07": [50, 1513], "2025-08": [50, 1973], "2025-09": [56, 1360], "2025-10": [48, 1153], "2025-11": [42, 1396], "2025-12": [46, 1730], "2026-01": [44, 1595], "2026-02": [46, 1708], "2026-03": [54, 1513], "2026-04": [48, 1631], "2026-05": [46, 1491], "2026-06": [45, 1186], "2026-07": [52, 1518], "2026-08": [50, 2200], "2026-09": [44, 1417], "2026-10": [42, 1513]}}, "ann": {"Bouaké": {"2018": [520, 8027], "2019": [645, 10041], "2020": [310, 5379], "2021": [530, 9780], "2022": [623, 10835], "2023": [668, 11049], "2024": [859, 14680], "2025": [1007, 12804]}, "Korhogo": {"2018": [790, 24255], "2019": [1000, 28792], "2020": [883, 18058], "2021": [1292, 29223], "2022": [1061, 27318], "2023": [789, 20355], "2024": [1217, 30930], "2025": [1250, 31581]}, "Man": {"2018": [374, 8847], "2019": [432, 11439], "2020": [302, 6730], "2021": [420, 10605], "2022": [378, 9260], "2023": [368, 8096], "2024": [448, 7081], "2025": [224, 4416]}, "Odienne": {"2018": [282, 4512], "2019": [372, 6043], "2020": [254, 3318], "2021": [348, 5434], "2022": [340, 6247], "2023": [336, 6395], "2024": [330, 6278], "2025": [422, 9400]}, "San-Pédro": {"2018": [903, 30011], "2019": [1073, 41580], "2020": [693, 26021], "2021": [1048, 48116], "2022": [1049, 47867], "2023": [860, 30688], "2024": [823, 24147], "2025": [576, 17407]}}, "m12": {"Bouaké": [996, 13009], "Korhogo": [1072, 32903], "Odienne": [388, 12783], "San-Pédro": [493, 18818]}, "annf": {"Bouaké": [1037, 1106, 1175, 1243, 1311], "Korhogo": [1177, 1187, 1195, 1202, 1207], "Odienne": [398, 409, 420, 431, 442], "San-Pédro": [614, 571, 528, 486, 445]}, "tot": {"2027": [2387, 3226, 4065], "2028": [2069, 3273, 4476], "2029": [1824, 3318, 4812], "2030": [1614, 3362, 5109], "2031": [1425, 3405, 5383]}};
+const AP4=["Bouaké","Korhogo","Odienne","San-Pédro"];
+const MONTHS=["janv.","févr.","mars","avr.","mai","juin","juil.","août","sept.","oct.","nov.","déc."];
+const fmt=n=>Math.round(n).toLocaleString("fr-FR");
+const $=id=>document.getElementById(id);
+$("ap").innerHTML=["Total des 4 aéroports",...AP4,"Man"].map(a=>`<option>${a}</option>`).join("");
+// Man (hypothèse de réouverture) : 389 mvts et 8 900 pax par an, moyenne 2018-2024
+const MAN_RE=[389,8900];
+function names(ap){return ap.startsWith("Total")?AP4:[ap]}
+function histM(ap,ind){const ks=Object.keys(D.hist["Bouaké"]).sort();return ks.map(k=>({k,v:names(ap).reduce((s,a)=>s+D.hist[a][k][ind],0)}))}
+function fcM(ap,ind,man){ // total sur 12 mois -> niveau mensuel
+ if(ap==="Man"){return man==1?[MAN_RE[ind]/12*.8,MAN_RE[ind]/12,MAN_RE[ind]/12*1.2]:[0,0,0]}
+ const t=names(ap).reduce((s,a)=>s+D.m12[a][ind],0)/12;return [t*.8,t,t*1.2]}
+function histA(ap){const ys=Object.keys(D.ann["Bouaké"]).sort();return ys.map(y=>({k:+y,v:names(ap).reduce((s,a)=>s+D.ann[a][y][0],0)}))}
+function fcA(ap,man){
+ if(ap==="Man"){const c=man==1?MAN_RE[0]:0;return [0,1,2,3,4].map(i=>{const h=i+1,f=.26*Math.sqrt(h);return {k:2027+i,v:[c*(1-f),c,c*(1+f)]}})}
+ return [0,1,2,3,4].map(i=>{const y=2027+i;if(ap.startsWith("Total")){return {k:y,v:D.tot[y]}}
+  const c=D.annf[ap][i],f=.26*Math.sqrt(i+1);return {k:y,v:[c*(1-f),c,c*(1+f)]}})}
+function draw(){
+ const ap=$("ap").value,hz=$("hz").value;let ind=+$("ind").value;
+ $("manl").hidden=ap!=="Man";
+ if(hz==="a"&&ind==1){ind=0;$("ind").value="0";$("nt").dataset.f="1"}
+ const man=+$("man").value,unit=ind?"passagers":"mouvements";
+ let H,F,lab,tot;
+ if(hz==="m"){H=histM(ap,ind).slice(-36);F=fcM(ap,ind,man);
+  const last=H[H.length-1].k.split("-");let y=+last[0],m=+last[1];
+  F=F.map?[]:[];const f=fcM(ap,ind,man);
+  for(let i=0;i<12;i++){m++;if(m>12){m=1;y++}F.push({k:`${y}-${String(m).padStart(2,"0")}`,v:f})}
+  lab=k=>{const[a,b]=k.split("-");return MONTHS[+b-1]+" "+a};tot=ap==='Man'?f.map(x=>x*12):[.8,1,1.2].map(q=>names(ap).reduce((s,a)=>s+Math.round(q*D.m12[a][ind]),0))}
+ else{H=histA(ap);F=fcA(ap,man);lab=k=>String(k);tot=null}
+ const all=[...H.map((p,i)=>({x:i,k:p.k,r:p.v})),...F.map((p,i)=>({x:H.length+i,k:p.k,lo:p.v[0],c:p.v[1],hi:p.v[2]}))];
+ const W=720,Ht=320,L=56,R=12,T=12,B=34,n=all.length;
+ const mx=Math.max(1,...all.map(p=>p.hi??p.r))*1.08;
+ const X=i=>L+(W-L-R)*i/(n-1),Y=v=>T+(Ht-T-B)*(1-v/mx);
+ let s=`<svg viewBox="0 0 ${W} ${Ht}" role="img" aria-label="Réel et prévision">`;
+ for(let g=0;g<=4;g++){const v=mx*g/4;s+=`<line x1="${L}" x2="${W-R}" y1="${Y(v)}" y2="${Y(v)}" stroke="var(--line)"/><text x="${L-6}" y="${Y(v)+4}" text-anchor="end" font-size="11" fill="var(--mut)">${fmt(v)}</text>`}
+ const step=Math.ceil(n/8);all.forEach((p,i)=>{if(i%step===0||i===n-1){s+=`<text x="${X(i)}" y="${Ht-10}" text-anchor="${i===n-1?'end':'middle'}" font-size="10.5" fill="var(--mut)">${hz==="m"?lab(p.k).replace(/ 20/," "):p.k}</text>`}});
+ const hist=all.filter(p=>p.r!==undefined),fc=all.filter(p=>p.c!==undefined);
+ const lastH=hist[hist.length-1];
+ const fpts=[{x:lastH.x,lo:lastH.r,c:lastH.r,hi:lastH.r},...fc];
+ s+=`<path d="M${fpts.map(p=>X(p.x)+","+Y(p.hi)).join("L")}L${[...fpts].reverse().map(p=>X(p.x)+","+Y(p.lo)).join("L")}Z" fill="var(--band)"/>`;
+ s+=`<polyline fill="none" stroke="var(--real)" stroke-width="2.2" points="${hist.map(p=>X(p.x)+","+Y(p.r)).join(" ")}"/>`;
+ s+=`<polyline fill="none" stroke="var(--fc)" stroke-width="2.2" stroke-dasharray="${hz==="a"?"5 4":"0"}" points="${fpts.map(p=>X(p.x)+","+Y(p.c)).join(" ")}"/>`;
+ s+=`<circle cx="${X(lastH.x)}" cy="${Y(lastH.r)}" r="4" fill="var(--real)"/><circle cx="${X(all[n-1].x)}" cy="${Y(all[n-1].c)}" r="4" fill="var(--fc)"/>`;
+ all.forEach(p=>{s+=`<rect class="hit" data-i="${p.x}" x="${X(p.x)-(W/n)/2}" y="${T}" width="${W/n}" height="${Ht-T-B}" fill="transparent"/>`});
+ s+=`</svg>`;$("cv").innerHTML=s;
+ $("ct").textContent=(hz==="m"?"Mouvements ou passagers par mois":"Mouvements par an")+" : "+ap;
+ $("ct").textContent=(unit.charAt(0).toUpperCase()+unit.slice(1))+(hz==="m"?" par mois":" par an")+", "+ap;
+ const tip=$("tip");
+ $("cv").querySelectorAll(".hit").forEach(r=>{const p=all[+r.dataset.i];
+  const show=e=>{tip.style.display="block";tip.style.left=Math.min(e.clientX+12,innerWidth-190)+"px";tip.style.top=(e.clientY+12)+"px";
+   tip.innerHTML=p.r!==undefined?`${lab(p.k)}<br>Réel : ${fmt(p.r)}`:`${lab(p.k)}<br>Central : ${fmt(p.c)}<br>Prudent : ${fmt(p.lo)}<br>Optimiste : ${fmt(p.hi)}`};
+  r.addEventListener("mousemove",show);r.addEventListener("mouseleave",()=>tip.style.display="none");r.addEventListener("touchstart",e=>show(e.touches[0]))});
+ // KPI
+ let k="";
+ if(hz==="m"){const l12=H.slice(-12).reduce((a,p)=>a+p.v,0);
+  k=`<div class="k"><b>${fmt(l12)}</b><span>Réel, 12 derniers mois (nov. 2025 à oct. 2026)</span></div>
+  <div class="k p"><b>${fmt(tot[1])}</b><span>Prévision centrale, nov. 2026 à oct. 2027</span></div>
+  <div class="k"><b>${fmt(tot[0])} à ${fmt(tot[2])}</b><span>Entre prudent (80 %) et optimiste (120 %)</span></div>`}
+ else{const l=H[H.length-1],f5=F[4];
+  k=`<div class="k"><b>${fmt(l.v)}</b><span>Réel en ${l.k}</span></div>
+  <div class="k p"><b>${fmt(F[0].v[1])}</b><span>Prévision centrale 2027</span></div>
+  <div class="k p"><b>${fmt(f5.v[1])}</b><span>Prévision centrale 2031</span></div>
+  <div class="k"><b>${fmt(f5.v[0])} à ${fmt(f5.v[2])}</b><span>Fourchette en 2031 (26 % × √h)</span></div>`}
+ $("kpi").innerHTML=k;
+ let nt=hz==="m"?"Les méthodes de lissage prolongent le niveau récent : la prévision mensuelle est donc plate. L'écart de 20 % correspond à l'erreur moyenne observée sur les périodes de test. ":"L'élargissement en 26 % × √h est une hypothèse de travail non testée : lisez les scénarios comme des ordres de grandeur. L'année 2026 n'est pas tracée (dix mois observés seulement). ";
+ if(ap==="Man")nt+="Man est fermé depuis septembre 2025. Le scénario de réouverture est une hypothèse (niveau moyen 2018-2024), sans date connue. ";
+ if(hz==="a"&&$("nt").dataset.f)nt+="Les passagers ne sont pas prévus au pas annuel dans le mémoire. Le graphique montre les mouvements. ";
+ $("nt").textContent=nt;
+}
+["ap","ind","hz","man"].forEach(i=>$(i).addEventListener("change",draw));
+draw();
+</script>
+</body></html>
